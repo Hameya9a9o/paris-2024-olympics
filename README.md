@@ -18,8 +18,8 @@ predictions are tracked in Weights & Biases.
 
 | Link | Address |
 |---|---|
-| Live app | _to add_ |
-| W&B project | _to add_ |
+| Live app | [Gradio public link](https://3154514d5f269262ed.gradio.live) (temporary: runs from a team PC and expires after about a week) |
+| W&B project | [hameya-esi-sba/paris-2024-olympics](https://forge.coreweave.com/wandb/hameya-esi-sba/paris-2024-olympics) |
 | Video demo | _to add_ |
 | Team | _to add_ |
 
