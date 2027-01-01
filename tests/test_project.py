@@ -46,6 +46,9 @@ def test_every_chart_renders(d, args):
             charts.genders(f.entries), charts.gantt(f.schedules), charts.gantt(f.schedules, "2024-07-28"),
             charts.venue_map(f.venues, f.schedules)]
     assert all(x.to_json() for x in figs) and "kpi" in charts.kpis(f)
+    for fig in figs:
+        dark = charts.themed(fig, True)
+        assert dark.layout.paper_bgcolor == charts.DARK["#ffffff"] and len(dark.data) == len(fig.data)
 
 
 def test_profile_escapes_html(d):

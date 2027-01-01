@@ -1,27 +1,47 @@
 """Plotly figures and HTML blocks. Every function takes already filtered data."""
 import html
+import re
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 
 from .data import MEDALS
 
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
+# Purple, pink and blue inspired by the GTA VI cover (approximated by eye: no official codes exist).
+PURPLE, PINK, BLUE, RED, SOFT = "#7b3fe4", "#f0509c", "#1e9bd7", "#ec4647", "#b79cf2"
 # Medal colours keep their real-world meaning; the three are checked as distinguishable
 # for colour-blind readers and always come with a legend or a label.
 MEDAL_COLORS = {"Gold": "#D4A017", "Silver": "#7D8CA3", "Bronze": "#9C4A1A"}
-GENDER_COLORS = {"Female": BLUE, "Male": ORANGE}
-SCALE = ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"]
+GENDER_COLORS = {"Female": PINK, "Male": BLUE}
+SCALE = ["#e9defc", "#c3a5f6", "#9b6cf0", "#6a32cc", "#3f1a85"]
+# Figures are built with the light colours; dark mode swaps each one for its dark counterpart.
+# Medal, pink and blue hues work on both backgrounds and stay the same.
+DARK = {"#ffffff": "#1a1526", "#fff": "#1a1526", INK: "#f1edf8", MUTED: "#b9aecd", GRID: "#352d47", "#c2c2c2": "#756a8f",
+        "#f0f0f0": "#2c2440", PURPLE: "#9b6cf0", RED: "#eb6263", SOFT: "#8a63e0", "carto-positron": "carto-darkmatter",
+        **dict(zip(SCALE, ["#3a2466", "#5b35a3", "#7f50dc", "#a985f3", "#d9c8fb"]))}
+
+
+def themed(fig, dark=False):
+    """Return the figure in the requested mode."""
+    if not dark:
+        return fig
+    text = re.sub(r'"(#[0-9a-fA-F]{3,6}|carto-positron)"', lambda m: f'"{DARK.get(m[1], m[1])}"', fig.to_json())
+    return pio.from_json(text)
 
 
 def style(fig, title, height=420, legend=True):
+    # The title starts at the left edge of the chart and its part in brackets goes on a second line, so it fits a phone.
+    title, _, note = title.partition(" (")
+    note = note.rstrip(")")
     fig.update_layout(
-        title=dict(text=title, font=dict(size=16, color=INK), x=0, xref="paper", y=0.97, yanchor="top"),
+        title=dict(text=title, font=dict(size=16, color=INK), x=0, xref="container", y=1, yanchor="top", pad=dict(l=12, t=14),
+                   subtitle=dict(text=note[:1].upper() + note[1:], font=dict(size=12, color=MUTED))),
         font=dict(family='system-ui, "Segoe UI", sans-serif', color=MUTED, size=12),
         paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", height=height, showlegend=legend,
-        margin=dict(l=10, r=20, t=75 if legend else 50, b=10),
+        margin=dict(l=10, r=20, t=(75 if legend else 50) + (18 if note else 0), b=10),
         legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, title_text="", traceorder="normal"),
         hoverlabel=dict(bgcolor="#ffffff", font_color=INK), barcornerradius=4)
     fig.update_xaxes(gridcolor=GRID, zeroline=False, automargin=True)
@@ -108,9 +128,10 @@ def choropleth(medals):
     fig = px.choropleth(t, locations="iso3", color="Total", hover_name="country", color_continuous_scale=SCALE,
                         hover_data={"iso3": False, "Total": True, **{k: True for k in MEDALS}})
     fig.update_geos(projection_type="natural earth", showframe=False, showcoastlines=False, showland=True,
-                    landcolor="#f0f0f0", showcountries=True, countrycolor="#ffffff", bgcolor="#ffffff")
+                    landcolor="#f0f0f0", showcountries=True, countrycolor="#ffffff", bgcolor="#ffffff",
+                    showlakes=False, lataxis_range=[-58, 85])
     fig.update_traces(marker_line_color="#ffffff", marker_line_width=0.5)
-    return style(fig, title, 480, False).update_layout(coloraxis_colorbar=dict(title="Medals", thickness=12, len=0.6))
+    return style(fig, title, 480, False).update_layout(coloraxis_colorbar=dict(title=dict(text="Medals", side="top"), orientation="h", thickness=10, len=0.6, y=0, yanchor="top"))
 
 
 def hierarchy(medals):
@@ -124,8 +145,11 @@ def hierarchy(medals):
     fig.data[0].marker.colors = [0 if i == "World" else v for i, v in zip(fig.data[0].ids, fig.data[0].values)]
     fig.update_traces(hovertemplate="<b>%{label}</b><br>%{value} medals<extra></extra>",
                       texttemplate="%{label}<br>%{value}", marker=dict(line=dict(color="#ffffff", width=2)))
-    return style(fig, title, 560, False).update_layout(
-        coloraxis=dict(showscale=False, cmin=0, cmax=float(medals.groupby("country").size().max())))
+    top = float(medals.groupby("country").size().max())
+    # Label colour follows the box: light text on the strongest purple, dark text elsewhere (swapped in dark mode).
+    fig.update_traces(textfont=dict(size=13, color=["#ffffff" if i != "World" and v > 0.6 * top else INK
+                                                    for i, v in zip(fig.data[0].ids, fig.data[0].values)]))
+    return style(fig, title, 560, False).update_layout(coloraxis=dict(showscale=False, cmin=0, cmax=top))
 
 
 def continents(medals):
@@ -221,7 +245,7 @@ def gantt(s, day="All days"):
     t["Type"] = t.is_medal.map({True: "Medal event", False: "Preliminary rounds"})
     order = t.groupby("discipline").start.min().sort_values().index
     fig = px.timeline(t, x_start="start", x_end="end", y="discipline", color="Type",
-                      color_discrete_map={"Medal event": "#D4A017", "Preliminary rounds": "#84b9f3"},
+                      color_discrete_map={"Medal event": "#D4A017", "Preliminary rounds": SOFT},
                       category_orders={"discipline": list(order), "Type": ["Medal event", "Preliminary rounds"]},
                       hover_data={**hover, "Type": True, "discipline": False})
     fig.update_traces(marker_line=dict(color="#ffffff", width=1))
@@ -241,7 +265,7 @@ def venue_map(venues, schedules, area="Paris region"):
     view = {"Paris region": (48.875, 2.32, 9.6), "France": (46.6, 2.6, 4.6), "World (with Tahiti)": (20, -60, 1)}[area]
     fig = px.scatter_map(v, lat="lat", lon="lon", size=v.Sessions.clip(lower=3), size_max=26, hover_name="venue",
                          hover_data={"Sports": True, "Sessions": True, "lat": False, "lon": False},
-                         color_discrete_sequence=[BLUE], center=dict(lat=view[0], lon=view[1]), zoom=view[2],
+                         color_discrete_sequence=[PURPLE], center=dict(lat=view[0], lon=view[1]), zoom=view[2],
                          map_style="carto-positron")
     return style(fig, title, 560, False)
 
@@ -255,7 +279,7 @@ def venue_table(venues, schedules):
 def contributions(values, labels):
     s = pd.Series(values).sort_values(key=abs, ascending=False).head(8)[::-1] * 100
     fig = go.Figure(go.Bar(x=s, y=[labels[k] for k in s.index], orientation="h",
-                           marker_color=[BLUE if v >= 0 else "#ec4647" for v in s],
+                           marker_color=[PURPLE if v >= 0 else RED for v in s],
                            text=[f"{v:+.1f}" for v in s], textposition="outside", cliponaxis=False,
                            hovertemplate="%{y}: %{x:+.1f} points<extra></extra>"))
     fig.update_xaxes(title="Effect on the probability, in points (right: raises it, left: lowers it)",
@@ -271,7 +295,7 @@ def calibration(meta):
     top = max(c["predicted"] + c["observed"]) * 1.1
     fig = go.Figure()
     fig.add_scatter(x=[0, top], y=[0, top], mode="lines", line=dict(color="#c2c2c2", width=1), name="Perfect", hoverinfo="skip")
-    fig.add_scatter(x=c["predicted"], y=c["observed"], mode="lines+markers", name="Model", line=dict(color=BLUE, width=2),
+    fig.add_scatter(x=c["predicted"], y=c["observed"], mode="lines+markers", name="Model", line=dict(color=PURPLE, width=2),
                     marker=dict(size=9), hovertemplate="Predicted %{x:.0%}, observed %{y:.0%}<extra></extra>")
     fig.update_xaxes(title="Predicted probability", tickformat=".0%")
     fig.update_yaxes(title="Observed medal rate", tickformat=".0%")
@@ -280,7 +304,7 @@ def calibration(meta):
 
 def importance(meta, labels):
     s = pd.Series(meta["importance"]).sort_values()
-    fig = go.Figure(go.Bar(x=s, y=[labels[k] for k in s.index], orientation="h", marker_color=BLUE,
+    fig = go.Figure(go.Bar(x=s, y=[labels[k] for k in s.index], orientation="h", marker_color=PURPLE,
                            hovertemplate="%{y}: %{x:.3f}<extra></extra>"))
     fig.update_xaxes(title="Loss of ROC AUC when the variable is shuffled")
     fig.update_yaxes(showgrid=False)
@@ -294,10 +318,10 @@ def monitoring(mon):
     a = go.Figure()
     bins = dict(start=0, end=1, size=0.05)
     a.add_histogram(x=mon.reference, histnorm="probability", xbins=bins, name="Test set", marker_color="#c2c2c2")
-    a.add_histogram(x=rows.probability, histnorm="probability", xbins=bins, name="Live", marker_color=BLUE)
+    a.add_histogram(x=rows.probability, histnorm="probability", xbins=bins, name="Live", marker_color=PURPLE)
     a.update_xaxes(title="Predicted probability", tickformat=".0%")
     a.update_yaxes(tickformat=".0%")
-    b = go.Figure(go.Scatter(x=rows["#"], y=rows.latency_ms, mode="lines+markers", line=dict(color=BLUE, width=2)))
+    b = go.Figure(go.Scatter(x=rows["#"], y=rows.latency_ms, mode="lines+markers", line=dict(color=PURPLE, width=2)))
     b.update_xaxes(title="Prediction number")
     b.update_yaxes(title="ms", rangemode="tozero")
     return style(a, "Live predictions compared with the test set", 320), style(b, "Latency", 320, False)
